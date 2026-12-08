@@ -1,4 +1,5 @@
 import type { ProjectStatus } from "@/lib/types"
+import { ESTADOS_CERRADOS } from "@/lib/types"
 
 function parseDate(deadline: string): string {
   return deadline.slice(0, 10)
@@ -22,7 +23,8 @@ export function DeadlineBadge({
   status: ProjectStatus
 }) {
   if (!deadline) return null
-  if (status === "Completado") {
+  // Terminado o cancelado, la fecha ya no corre: se muestra tachada y sin cuenta regresiva.
+  if (ESTADOS_CERRADOS.includes(status)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground line-through">
         {new Date(parseDate(deadline) + "T00:00:00").toLocaleDateString("es-AR", { day: "2-digit", month: "short", timeZone: "America/Argentina/Buenos_Aires" })}

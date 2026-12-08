@@ -8,6 +8,8 @@ const styles: Record<ProjectStatus, string> = {
     "bg-[oklch(0.93_0.05_240)] text-[oklch(0.4_0.11_240)] dark:bg-[oklch(0.38_0.08_240)] dark:text-[oklch(0.9_0.07_240)]",
   "No iniciado":
     "bg-muted text-muted-foreground",
+  Cancelado:
+    "bg-[oklch(0.93_0.04_25)] text-[oklch(0.45_0.1_25)] line-through dark:bg-[oklch(0.35_0.06_25)] dark:text-[oklch(0.86_0.06_25)]",
 }
 
 export function StatusBadge({ status }: { status: ProjectStatus }) {

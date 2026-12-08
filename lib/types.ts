@@ -1,6 +1,15 @@
-export type ProjectStatus = "Completado" | "En curso" | "No iniciado"
+export type ProjectStatus = "Completado" | "En curso" | "No iniciado" | "Cancelado"
 
-export const PROJECT_STATUSES: ProjectStatus[] = ["No iniciado", "En curso", "Completado"]
+export const PROJECT_STATUSES: ProjectStatus[] = [
+  "No iniciado",
+  "En curso",
+  "Completado",
+  "Cancelado",
+]
+
+// Un proyecto cancelado no se terminó ni se va a terminar: no cuenta para la
+// tasa de finalización ni puede estar vencido.
+export const ESTADOS_CERRADOS: ProjectStatus[] = ["Completado", "Cancelado"]
 
 export type Role = "admin" | "visitante"
 

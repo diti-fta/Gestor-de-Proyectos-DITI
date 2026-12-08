@@ -3,6 +3,7 @@
 import { useMemo } from "react"
 import { AlertTriangle, BarChart3, Building2, CalendarClock, CheckCircle2, Clock, FolderOpen, TrendingUp } from "lucide-react"
 import type { Project } from "@/lib/types"
+import { ESTADOS_CERRADOS } from "@/lib/types"
 import { StatusBadge } from "@/components/status-badge"
 import { DeadlineBadge } from "@/components/deadline-badge"
 
@@ -10,6 +11,7 @@ const STATUS_COLORS: Record<string, string> = {
   Completado: "oklch(0.55 0.12 150)",
   "En curso": "oklch(0.55 0.12 240)",
   "No iniciado": "oklch(0.6 0.02 250)",
+  Cancelado: "oklch(0.58 0.11 25)",
 }
 
 function KpiCard({
@@ -169,7 +171,7 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
   const all = projects
 
   const statusData = useMemo(() => {
-    const counts: Record<string, number> = { "No iniciado": 0, "En curso": 0, Completado: 0 }
+    const counts: Record<string, number> = { "No iniciado": 0, "En curso": 0, Completado: 0, Cancelado: 0 }
     all.forEach((p) => counts[p.status]++)
     return Object.entries(counts).map(([label, value]) => ({
       label,
@@ -189,17 +191,18 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
   }, [all])
 
   const secretariaData = useMemo(() => {
-    const counts: Record<string, { total: number; completados: number; enCurso: number; vencidos: number }> = {}
+    const counts: Record<string, { total: number; completados: number; enCurso: number; cancelados: number; vencidos: number }> = {}
     const hoy = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }))
     hoy.setHours(0, 0, 0, 0)
     all.forEach((p) => {
       const nombres = p.secretarias.length > 0 ? p.secretarias : ["Sin Secretaría"]
       nombres.forEach((nombre) => {
-        const fila = (counts[nombre] ??= { total: 0, completados: 0, enCurso: 0, vencidos: 0 })
+        const fila = (counts[nombre] ??= { total: 0, completados: 0, enCurso: 0, cancelados: 0, vencidos: 0 })
         fila.total++
         if (p.status === "Completado") fila.completados++
         if (p.status === "En curso") fila.enCurso++
-        if (p.deadline && p.status !== "Completado" && new Date(p.deadline + "T00:00:00") < hoy) {
+        if (p.status === "Cancelado") fila.cancelados++
+        if (p.deadline && !ESTADOS_CERRADOS.includes(p.status) && new Date(p.deadline + "T00:00:00") < hoy) {
           fila.vencidos++
         }
       })
@@ -234,12 +237,14 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
 
   const completedCount = all.filter((p) => p.status === "Completado").length
   const inProgressCount = all.filter((p) => p.status === "En curso").length
-  const completionRate = all.length > 0 ? Math.round((completedCount / all.length) * 100) : 0
+  // Los cancelados salen del cálculo: si no, bajarían la tasa para siempre.
+  const vigentes = all.filter((p) => p.status !== "Cancelado").length
+  const completionRate = vigentes > 0 ? Math.round((completedCount / vigentes) * 100) : 0
 
   const deadlineStats = useMemo(() => {
     const now = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }))
     now.setHours(0, 0, 0, 0)
-    const withDeadline = all.filter((p) => p.deadline && p.status !== "Completado")
+    const withDeadline = all.filter((p) => p.deadline && !ESTADOS_CERRADOS.includes(p.status))
     const overdue = withDeadline.filter((p) => new Date(p.deadline + "T00:00:00") < now)
     const upcoming = withDeadline
       .filter((p) => {
@@ -261,7 +266,7 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
         <KpiCard icon={FolderOpen} label="Total proyectos" value={all.length} />
         <KpiCard icon={Clock} label="En curso" value={inProgressCount} />
         <KpiCard icon={CheckCircle2} label="Completados" value={completedCount} />
-        <KpiCard icon={TrendingUp} label="Tasa de finalización" value={`${completionRate}%`} sub={`${completedCount} de ${all.length}`} />
+        <KpiCard icon={TrendingUp} label="Tasa de finalización" value={`${completionRate}%`} sub={`${completedCount} de ${vigentes} sin contar cancelados`} />
         <KpiCard icon={AlertTriangle} label="Vencidos" value={deadlineStats.overdue} sub={`de ${deadlineStats.withDeadline} con fecha límite`} />
       </div>
 
@@ -303,19 +308,22 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
                   <th className="pb-2 pr-4 font-medium text-muted-foreground">Proyectos</th>
                   <th className="pb-2 pr-4 font-medium text-muted-foreground">En curso</th>
                   <th className="pb-2 pr-4 font-medium text-muted-foreground">Completados</th>
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">Cancelados</th>
                   <th className="pb-2 pr-4 font-medium text-muted-foreground">Vencidos</th>
                   <th className="pb-2 font-medium text-muted-foreground">Avance</th>
                 </tr>
               </thead>
               <tbody>
                 {secretariaData.map((s) => {
-                  const pct = s.total > 0 ? Math.round((s.completados / s.total) * 100) : 0
+                  const vivos = s.total - s.cancelados
+                  const pct = vivos > 0 ? Math.round((s.completados / vivos) * 100) : 0
                   return (
                     <tr key={s.nombre} className="border-b border-border last:border-0">
                       <td className="py-2 pr-4 font-medium text-foreground">{s.nombre}</td>
                       <td className="py-2 pr-4 text-muted-foreground">{s.total}</td>
                       <td className="py-2 pr-4 text-muted-foreground">{s.enCurso}</td>
                       <td className="py-2 pr-4 text-muted-foreground">{s.completados}</td>
+                      <td className="py-2 pr-4 text-muted-foreground">{s.cancelados}</td>
                       <td className={`py-2 pr-4 ${s.vencidos > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
                         {s.vencidos}
                       </td>
