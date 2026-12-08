@@ -17,6 +17,7 @@ export interface Project {
   name: string
   status: ProjectStatus
   responsables: string[]
+  secretarias: string[]
   notas: string
   archived: boolean
   deadline: string | null
@@ -36,6 +37,14 @@ export interface ChangeHistoryEntry {
 }
 
 export interface Responsable {
+  id: number
+  name: string
+  createdAt: string
+}
+
+// Las Secretarías se administran igual que los responsables: una lista maestra
+// que el administrador edita y de la que cada proyecto toma una o varias.
+export interface Secretaria {
   id: number
   name: string
   createdAt: string

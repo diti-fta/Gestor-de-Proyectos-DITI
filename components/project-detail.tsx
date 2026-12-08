@@ -103,6 +103,26 @@ export function ProjectDetail({
         <div className="flex flex-col gap-5">
           <div>
             <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Secretarías responsables
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {project.secretarias.length === 0 ? (
+                <span className="text-sm text-muted-foreground">Sin Secretaría asignada</span>
+              ) : (
+                project.secretarias.map((s) => (
+                  <span
+                    key={s}
+                    className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-sm text-foreground"
+                  >
+                    {s}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Responsables
             </h3>
             <div className="flex flex-wrap gap-1.5">

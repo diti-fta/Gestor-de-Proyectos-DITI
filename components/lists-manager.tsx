@@ -1,0 +1,151 @@
+"use client"
+
+import { useState, useTransition } from "react"
+import { Building2, Plus, Trash2, Users } from "lucide-react"
+import type { Responsable, Secretaria } from "@/lib/types"
+import { addResponsable, removeResponsable } from "@/app/actions/responsables"
+import { addSecretaria, removeSecretaria } from "@/app/actions/secretarias"
+import { Modal } from "@/components/ui/modal"
+import { Button } from "@/components/ui/button"
+
+const fieldClass =
+  "h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+
+type Tab = "responsables" | "secretarias"
+
+export function ListsManager({
+  responsables,
+  secretarias,
+  onClose,
+}: {
+  responsables: Responsable[]
+  secretarias: Secretaria[]
+  onClose: () => void
+}) {
+  const [tab, setTab] = useState<Tab>("responsables")
+  const [isPending, startTransition] = useTransition()
+  const [error, setError] = useState("")
+
+  const isResp = tab === "responsables"
+  const items = isResp ? responsables : secretarias
+  const add = isResp ? addResponsable : addSecretaria
+  const remove = isResp ? removeResponsable : removeSecretaria
+
+  const handleAdd = (formData: FormData) => {
+    setError("")
+    startTransition(async () => {
+      try {
+        await add(formData)
+        onClose()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Error al agregar")
+      }
+    })
+  }
+
+  const handleRemove = (id: number) => {
+    startTransition(async () => {
+      await remove(id)
+      onClose()
+    })
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Listas de la facultad"
+      description="Las personas y las Secretarías que después se eligen en cada proyecto."
+    >
+      <div className="flex flex-col gap-4">
+        <div className="flex rounded-lg border border-border bg-muted p-0.5">
+          {([
+            ["responsables", "Responsables", Users],
+            ["secretarias", "Secretarías", Building2],
+          ] as [Tab, string, React.ElementType][]).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setTab(key)
+                setError("")
+              }}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                tab === key
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="size-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <form action={handleAdd} className="flex items-end gap-2">
+          <div className="flex-1">
+            <label htmlFor="item-name" className="mb-1 block text-xs text-muted-foreground">
+              Nombre
+            </label>
+            <input
+              id="item-name"
+              name="name"
+              required
+              placeholder={isResp ? "Ej. Ana García" : "Ej. Secretaría Académica"}
+              className={fieldClass}
+            />
+          </div>
+          <Button type="submit" disabled={isPending}>
+            <Plus />
+            Agregar
+          </Button>
+        </form>
+
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex flex-col gap-1">
+          {items.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
+              {isResp ? <Users className="size-8" /> : <Building2 className="size-8" />}
+              <p className="text-sm">
+                {isResp
+                  ? "No hay responsables registrados."
+                  : "No hay Secretarías registradas."}
+              </p>
+            </div>
+          ) : (
+            items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2"
+              >
+                <span className="text-sm text-foreground">{item.name}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => handleRemove(item.id)}
+                  disabled={isPending}
+                  aria-label={`Eliminar ${item.name}`}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <p className="text-xs text-muted-foreground">
+          Borrar un nombre de la lista no lo saca de los proyectos que ya lo tienen
+          asignado: solo deja de ofrecerse para nuevos proyectos.
+        </p>
+      </div>
+    </Modal>
+  )
+}

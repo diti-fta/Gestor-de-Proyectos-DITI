@@ -20,7 +20,7 @@ async function actorLabel() {
 
 export async function getProjects(): Promise<Project[]> {
   const rows = await sql`
-    SELECT p.id, p.name, p.status, p.responsables, p.notas, p.archived,
+    SELECT p.id, p.name, p.status, p.responsables, p.secretarias, p.notas, p.archived,
            p.deadline, p.updated_at, p.created_at,
            COALESCE(
              json_agg(
@@ -41,6 +41,7 @@ export async function getProjects(): Promise<Project[]> {
     name: r.name as string,
     status: r.status as ProjectStatus,
     responsables: (r.responsables as string[]) ?? [],
+    secretarias: (r.secretarias as string[]) ?? [],
     notas: r.notas as string,
     archived: r.archived as boolean,
     deadline: r.deadline ? (r.deadline instanceof Date ? r.deadline.toISOString().slice(0, 10) : String(r.deadline).slice(0, 10)) : null,
@@ -96,6 +97,10 @@ export async function createProject(formData: FormData) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
+  const secretarias = String(formData.get("secretarias") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
 
   const deadlineRaw = String(formData.get("deadline") ?? "").trim()
   const deadline = deadlineRaw || null
@@ -107,8 +112,8 @@ export async function createProject(formData: FormData) {
   )
 
   const rows = await sql`
-    INSERT INTO projects (name, status, responsables, notas, deadline)
-    VALUES (${name}, ${status}, ${responsables}, ${notas}, ${deadline})
+    INSERT INTO projects (name, status, responsables, secretarias, notas, deadline)
+    VALUES (${name}, ${status}, ${responsables}, ${secretarias}, ${notas}, ${deadline})
     RETURNING id
   `
   const id = rows[0].id as number
@@ -134,6 +139,10 @@ export async function updateProject(formData: FormData) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
+  const secretarias = String(formData.get("secretarias") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
 
   const links: { url: string; descripcion: string }[] = JSON.parse(
     String(formData.get("links") ?? "[]"),
@@ -142,7 +151,7 @@ export async function updateProject(formData: FormData) {
   const deadlineRaw = String(formData.get("deadline") ?? "").trim()
   const deadline = deadlineRaw || null
 
-  const existing = await sql`SELECT name, status, responsables, notas, deadline FROM projects WHERE id = ${id}`
+  const existing = await sql`SELECT name, status, responsables, secretarias, notas, deadline FROM projects WHERE id = ${id}`
   if (existing.length === 0) throw new Error("Proyecto no encontrado")
   const prev = existing[0]
 
@@ -152,6 +161,9 @@ export async function updateProject(formData: FormData) {
   const prevResp = ((prev.responsables as string[]) ?? []).join(", ")
   const newResp = responsables.join(", ")
   if (prevResp !== newResp) await logChange(id, "Responsables", prevResp, newResp, actor)
+  const prevSec = ((prev.secretarias as string[]) ?? []).join(", ")
+  const newSec = secretarias.join(", ")
+  if (prevSec !== newSec) await logChange(id, "Secretarías", prevSec, newSec, actor)
   const prevDeadline = prev.deadline ? String(prev.deadline) : null
   if (prevDeadline !== deadline) await logChange(id, "Fecha límite", prevDeadline, deadline, actor)
 
@@ -164,7 +176,8 @@ export async function updateProject(formData: FormData) {
   await sql`
     UPDATE projects
     SET name = ${name}, status = ${status}, responsables = ${responsables},
-        notas = ${notas}, deadline = ${deadline}, updated_at = now()
+        secretarias = ${secretarias}, notas = ${notas}, deadline = ${deadline},
+        updated_at = now()
     WHERE id = ${id}
   `
   revalidatePath("/")
