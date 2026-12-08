@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { Plus, X, ExternalLink } from "lucide-react"
-import type { Project, Responsable } from "@/lib/types"
+import type { Project, Responsable, Secretaria } from "@/lib/types"
 import { PROJECT_STATUSES } from "@/lib/types"
 import { createProject, updateProject } from "@/app/actions/projects"
 import { Modal } from "@/components/ui/modal"
@@ -19,10 +19,12 @@ interface LinkEntry {
 export function ProjectFormModal({
   project,
   responsables,
+  secretarias,
   onClose,
 }: {
   project: Project | null
   responsables: Responsable[]
+  secretarias: Secretaria[]
   onClose: () => void
 }) {
   const isEdit = Boolean(project)
@@ -31,6 +33,9 @@ export function ProjectFormModal({
 
   const [selectedResponsables, setSelectedResponsables] = useState<string[]>(
     project?.responsables ?? [],
+  )
+  const [selectedSecretarias, setSelectedSecretarias] = useState<string[]>(
+    project?.secretarias ?? [],
   )
 
   const [links, setLinks] = useState<LinkEntry[]>(
@@ -42,6 +47,12 @@ export function ProjectFormModal({
   const toggleResponsable = (name: string) => {
     setSelectedResponsables((prev) =>
       prev.includes(name) ? prev.filter((r) => r !== name) : [...prev, name],
+    )
+  }
+
+  const toggleSecretaria = (name: string) => {
+    setSelectedSecretarias((prev) =>
+      prev.includes(name) ? prev.filter((s) => s !== name) : [...prev, name],
     )
   }
 
@@ -60,6 +71,7 @@ export function ProjectFormModal({
   const handleSubmit = (formData: FormData) => {
     setError("")
     formData.set("responsables", selectedResponsables.join(","))
+    formData.set("secretarias", selectedSecretarias.join(","))
     formData.set("links", JSON.stringify(links))
     startTransition(async () => {
       try {
@@ -134,6 +146,37 @@ export function ProjectFormModal({
               className={fieldClass}
             />
           </div>
+        </div>
+
+        {/* Multi-select de Secretarías */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-foreground">Secretarías responsables</span>
+          {secretarias.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No hay Secretarías registradas. Agregalas desde el engranaje, en la
+              solapa Secretarías.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 rounded-lg border border-input bg-background p-2">
+              {secretarias.map((s) => {
+                const selected = selectedSecretarias.includes(s.name)
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => toggleSecretaria(s.name)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      selected
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {/* Multi-select de responsables */}

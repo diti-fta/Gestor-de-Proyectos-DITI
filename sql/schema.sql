@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS projects (
   name         text        NOT NULL,
   status       text        NOT NULL DEFAULT 'No iniciado',
   responsables text[]      NOT NULL DEFAULT '{}',
+  secretarias  text[]      NOT NULL DEFAULT '{}',
   notas        text        NOT NULL DEFAULT '',
   archived     boolean     NOT NULL DEFAULT false,
   deadline     date,
@@ -34,6 +35,12 @@ CREATE TABLE IF NOT EXISTS change_history (
 );
 
 CREATE TABLE IF NOT EXISTS responsables (
+  id         serial PRIMARY KEY,
+  nombre     text        NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS secretarias (
   id         serial PRIMARY KEY,
   nombre     text        NOT NULL UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now()

@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { AlertTriangle, BarChart3, CalendarClock, CheckCircle2, Clock, FolderOpen, TrendingUp } from "lucide-react"
+import { AlertTriangle, BarChart3, Building2, CalendarClock, CheckCircle2, Clock, FolderOpen, TrendingUp } from "lucide-react"
 import type { Project } from "@/lib/types"
 import { StatusBadge } from "@/components/status-badge"
 import { DeadlineBadge } from "@/components/deadline-badge"
@@ -188,6 +188,27 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
       .map(([label, value]) => ({ label, value }))
   }, [all])
 
+  const secretariaData = useMemo(() => {
+    const counts: Record<string, { total: number; completados: number; enCurso: number; vencidos: number }> = {}
+    const hoy = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }))
+    hoy.setHours(0, 0, 0, 0)
+    all.forEach((p) => {
+      const nombres = p.secretarias.length > 0 ? p.secretarias : ["Sin Secretaría"]
+      nombres.forEach((nombre) => {
+        const fila = (counts[nombre] ??= { total: 0, completados: 0, enCurso: 0, vencidos: 0 })
+        fila.total++
+        if (p.status === "Completado") fila.completados++
+        if (p.status === "En curso") fila.enCurso++
+        if (p.deadline && p.status !== "Completado" && new Date(p.deadline + "T00:00:00") < hoy) {
+          fila.vencidos++
+        }
+      })
+    })
+    return Object.entries(counts)
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([nombre, datos]) => ({ nombre, ...datos }))
+  }, [all])
+
   const trendData = useMemo(() => {
     const months: Record<string, number> = {}
     all.forEach((p) => {
@@ -261,6 +282,58 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
           </h3>
           <HorizontalBarChart data={responsableData} />
         </div>
+      </div>
+
+      {/* Avance por Secretaría */}
+      <div className="rounded-xl border border-border bg-card p-5">
+        <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Building2 className="size-4 text-muted-foreground" />
+          Avance por Secretaría
+        </h3>
+        {secretariaData.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Todavía no hay proyectos cargados.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">Secretaría</th>
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">Proyectos</th>
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">En curso</th>
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">Completados</th>
+                  <th className="pb-2 pr-4 font-medium text-muted-foreground">Vencidos</th>
+                  <th className="pb-2 font-medium text-muted-foreground">Avance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {secretariaData.map((s) => {
+                  const pct = s.total > 0 ? Math.round((s.completados / s.total) * 100) : 0
+                  return (
+                    <tr key={s.nombre} className="border-b border-border last:border-0">
+                      <td className="py-2 pr-4 font-medium text-foreground">{s.nombre}</td>
+                      <td className="py-2 pr-4 text-muted-foreground">{s.total}</td>
+                      <td className="py-2 pr-4 text-muted-foreground">{s.enCurso}</td>
+                      <td className="py-2 pr-4 text-muted-foreground">{s.completados}</td>
+                      <td className={`py-2 pr-4 ${s.vencidos > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
+                        {s.vencidos}
+                      </td>
+                      <td className="py-2">
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
+                            <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="text-xs text-muted-foreground">{pct}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Trend */}

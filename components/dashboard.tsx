@@ -1,13 +1,15 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import {
   LogOut, Plus, Search, Link2, ExternalLink, Archive, ArchiveRestore, Pencil, Eye, Trash2, Download,
-  BarChart3, LayoutList, Settings, ArrowUp, ArrowDown, ArrowUpDown,
+  BarChart3, LayoutList, Settings, ArrowUp, ArrowDown, ArrowUpDown, X,
 } from "lucide-react"
 import { APP_NAME, ORG_NAME } from "@/lib/branding"
-import type { Project, ProjectStatus, Role, Responsable } from "@/lib/types"
+import type { Project, ProjectStatus, Role, Responsable, Secretaria } from "@/lib/types"
 import { PROJECT_STATUSES } from "@/lib/types"
+import type { ArchiveFilter, Filters, SortKey } from "@/lib/filters"
+import { applyFilters, hasActiveFilters, withDefaults } from "@/lib/filters"
 import { logout } from "@/app/actions/auth"
 import { setArchived, deleteProject } from "@/app/actions/projects"
 import { Button } from "@/components/ui/button"
@@ -15,93 +17,56 @@ import { StatusBadge } from "@/components/status-badge"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { ProjectDetail } from "@/components/project-detail"
 import { ProjectFormModal } from "@/components/project-form-modal"
-import { ResponsablesManager } from "@/components/responsables-manager"
+import { ListsManager } from "@/components/lists-manager"
 import { MetricsDashboard } from "@/components/metrics-dashboard"
 import { DeadlineBadge } from "@/components/deadline-badge"
 
 type View = "projects" | "metrics"
-type SortKey = "name" | "status" | "deadline" | "responsables" | "updatedAt" | "notas" | "enlaces"
-type SortDir = "asc" | "desc"
+
+const controlClass =
+  "h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
 
 export function Dashboard({
   projects,
   role,
   responsables,
+  secretarias,
+  initialFilters,
 }: {
   projects: Project[]
   role: Role
-  responsables: Responsable[]
+  responsables?: Responsable[]
+  secretarias?: Secretaria[]
+  initialFilters?: Filters
 }) {
   const isAdmin = role === "admin"
+  const listaResponsables = responsables ?? []
+  const listaSecretarias = secretarias ?? []
 
   const [view, setView] = useState<View>("projects")
-  const [search, setSearch] = useState("")
-  const [statusFilter, setStatusFilter] = useState<ProjectStatus | "todos">("todos")
-  const [responsableFilter, setResponsableFilter] = useState<string>("todos")
-  const [archiveFilter, setArchiveFilter] = useState<"activos" | "archivados" | "todos">("activos")
+
+  // Los filtros arrancan con lo que trae la dirección de la página. Como este
+  // componente también se dibuja en el servidor, la tabla ya sale filtrada en
+  // el HTML: el botón "Buscar" funciona aunque el navegador no ejecute nada.
+  const [filters, setFilters] = useState<Filters>(() => withDefaults(initialFilters))
+  const set = <K extends keyof Filters>(key: K, value: Filters[K]) =>
+    setFilters((f) => ({ ...f, [key]: value }))
 
   const [detailProject, setDetailProject] = useState<Project | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editProject, setEditProject] = useState<Project | null>(null)
-  const [respManagerOpen, setRespManagerOpen] = useState(false)
-  const [sortKey, setSortKey] = useState<SortKey | null>(null)
-  const [sortDir, setSortDir] = useState<SortDir>("asc")
+  const [listsOpen, setListsOpen] = useState(false)
 
   const toggleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"))
-    } else {
-      setSortKey(key)
-      setSortDir("asc")
-    }
+    setFilters((f) =>
+      f.orden === key
+        ? { ...f, dir: f.dir === "asc" ? "desc" : "asc" }
+        : { ...f, orden: key, dir: "asc" },
+    )
   }
 
-  const allResponsables = useMemo(() => {
-    return responsables.map((r) => r.name).sort()
-  }, [responsables])
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const list = projects.filter((p) => {
-      if (archiveFilter === "activos" && p.archived) return false
-      if (archiveFilter === "archivados" && !p.archived) return false
-      if (statusFilter !== "todos" && p.status !== statusFilter) return false
-      if (responsableFilter !== "todos" && !p.responsables.includes(responsableFilter)) return false
-      if (q && !p.name.toLowerCase().includes(q) && !p.notas.toLowerCase().includes(q)) return false
-      return true
-    })
-
-    if (!sortKey) return list
-
-    const dir = sortDir === "asc" ? 1 : -1
-    return [...list].sort((a, b) => {
-      let cmp = 0
-      switch (sortKey) {
-        case "name":
-          cmp = a.name.localeCompare(b.name, "es")
-          break
-        case "status":
-          cmp = a.status.localeCompare(b.status, "es")
-          break
-        case "responsables":
-          cmp = (a.responsables[0] ?? "").localeCompare(b.responsables[0] ?? "", "es")
-          break
-        case "updatedAt":
-          cmp = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime()
-          break
-        case "notas":
-          cmp = (a.notas || "").localeCompare(b.notas || "", "es")
-          break
-        case "deadline":
-          cmp = (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999")
-          break
-        case "enlaces":
-          cmp = a.attachments.length - b.attachments.length
-          break
-      }
-      return cmp * dir
-    })
-  }, [projects, search, statusFilter, responsableFilter, archiveFilter, sortKey, sortDir])
+  const filtered = applyFilters(projects, filters)
+  const filtrosActivos = hasActiveFilters(filters)
 
   const formatDate = (iso: string) =>
     new Date(iso).toLocaleDateString("es-AR", {
@@ -115,12 +80,13 @@ export function Dashboard({
 
   const exportCsv = () => {
     const escape = (v: string) => `"${v.replace(/"/g, '""')}"`
-    const header = ["Proyecto", "Estado", "Archivado", "Responsables", "Fecha límite", "Notas", "Enlaces", "Última actualización", "Creado"]
+    const header = ["Proyecto", "Estado", "Archivado", "Responsables", "Secretarías", "Fecha límite", "Notas", "Enlaces", "Última actualización", "Creado"]
     const rows = filtered.map((p) => [
       escape(p.name),
       escape(p.status),
       p.archived ? "Sí" : "No",
       escape(p.responsables.join(", ")),
+      escape(p.secretarias.join(", ")),
       p.deadline ?? "",
       escape(p.notas),
       escape(p.attachments.map((a) => a.url).join(" | ")),
@@ -133,10 +99,17 @@ export function Dashboard({
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `proyectos-diti-${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `proyectos-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
+
+  const chips: { label: string; clear: () => void }[] = []
+  if (filters.q.trim()) chips.push({ label: `Texto: "${filters.q.trim()}"`, clear: () => set("q", "") })
+  if (filters.estado !== "todos") chips.push({ label: `Estado: ${filters.estado}`, clear: () => set("estado", "todos") })
+  if (filters.responsable !== "todos") chips.push({ label: `Responsable: ${filters.responsable}`, clear: () => set("responsable", "todos") })
+  if (filters.secretaria !== "todos") chips.push({ label: `Secretaría: ${filters.secretaria}`, clear: () => set("secretaria", "todos") })
+  if (filters.archivo !== "activos") chips.push({ label: filters.archivo === "archivados" ? "Solo archivados" : "Activos y archivados", clear: () => set("archivo", "activos") })
 
   return (
     <div className="min-h-dvh bg-background">
@@ -172,6 +145,7 @@ export function Dashboard({
             {/* View toggle */}
             <div className="flex rounded-lg border border-border bg-muted p-0.5">
               <button
+                type="button"
                 onClick={() => setView("projects")}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none sm:py-1 ${
                   view === "projects" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -181,6 +155,7 @@ export function Dashboard({
                 Proyectos
               </button>
               <button
+                type="button"
                 onClick={() => setView("metrics")}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none sm:py-1 ${
                   view === "metrics" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -198,7 +173,7 @@ export function Dashboard({
 
               <div className="flex items-center gap-1">
                 {isAdmin ? (
-                  <Button variant="outline" size="icon" onClick={() => setRespManagerOpen(true)} aria-label="Gestionar responsables">
+                  <Button variant="outline" size="icon" onClick={() => setListsOpen(true)} aria-label="Gestionar responsables y Secretarías">
                     <Settings />
                   </Button>
                 ) : null}
@@ -220,26 +195,33 @@ export function Dashboard({
           <MetricsDashboard projects={projects} />
         ) : (
           <>
-            {/* Toolbar */}
+            {/* Barra de filtros: es un formulario GET de verdad, con su botón Buscar. */}
             <div className="mb-5 flex flex-col gap-3">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="relative w-full lg:max-w-sm">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Buscar por nombre o notas..."
-                    className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-                  />
-                </div>
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <form method="get" className="flex flex-1 flex-wrap items-center gap-2">
+                  {/* El orden elegido viaja con la búsqueda. */}
+                  <input type="hidden" name="orden" value={filters.orden} />
+                  <input type="hidden" name="dir" value={filters.dir} />
 
-                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="search"
+                      name="q"
+                      value={filters.q}
+                      onChange={(e) => set("q", e.target.value)}
+                      placeholder="Buscar proyecto, nota, responsable..."
+                      aria-label="Buscar"
+                      className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                    />
+                  </div>
+
                   <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as ProjectStatus | "todos")}
+                    name="estado"
+                    value={filters.estado}
+                    onChange={(e) => set("estado", e.target.value as ProjectStatus | "todos")}
                     aria-label="Filtrar por estado"
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                    className={controlClass}
                   >
                     <option value="todos">Todos los estados</option>
                     {PROJECT_STATUSES.map((s) => (
@@ -250,30 +232,64 @@ export function Dashboard({
                   </select>
 
                   <select
-                    value={responsableFilter}
-                    onChange={(e) => setResponsableFilter(e.target.value)}
+                    name="responsable"
+                    value={filters.responsable}
+                    onChange={(e) => set("responsable", e.target.value)}
                     aria-label="Filtrar por responsable"
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                    className={controlClass}
                   >
                     <option value="todos">Todos los responsables</option>
-                    {allResponsables.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
+                    {listaResponsables.map((r) => (
+                      <option key={r.id} value={r.name}>
+                        {r.name}
                       </option>
                     ))}
                   </select>
 
                   <select
-                    value={archiveFilter}
-                    onChange={(e) => setArchiveFilter(e.target.value as "activos" | "archivados" | "todos")}
+                    name="secretaria"
+                    value={filters.secretaria}
+                    onChange={(e) => set("secretaria", e.target.value)}
+                    aria-label="Filtrar por Secretaría"
+                    className={controlClass}
+                  >
+                    <option value="todos">Todas las Secretarías</option>
+                    {listaSecretarias.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    name="archivo"
+                    value={filters.archivo}
+                    onChange={(e) => set("archivo", e.target.value as ArchiveFilter)}
                     aria-label="Filtrar por estado de archivo"
-                    className="h-9 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+                    className={controlClass}
                   >
                     <option value="activos">Activos</option>
                     <option value="archivados">Archivados</option>
                     <option value="todos">Todos</option>
                   </select>
 
+                  <Button type="submit">
+                    <Search />
+                    Buscar
+                  </Button>
+
+                  {filtrosActivos ? (
+                    <a
+                      href="?"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                    >
+                      <X className="size-4" />
+                      Limpiar
+                    </a>
+                  ) : null}
+                </form>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <Button variant="outline" onClick={exportCsv}>
                     <Download />
                     Exportar CSV
@@ -292,9 +308,28 @@ export function Dashboard({
                   ) : null}
                 </div>
               </div>
+
+              {chips.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground">Filtros:</span>
+                  {chips.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      onClick={c.clear}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-xs text-secondary-foreground hover:bg-muted"
+                      aria-label={`Quitar filtro ${c.label}`}
+                    >
+                      {c.label}
+                      <X className="size-3" />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
               <p className="text-xs text-muted-foreground">
                 {filtered.length} {filtered.length === 1 ? "proyecto" : "proyectos"}
-                {archiveFilter === "archivados" ? " archivados" : archiveFilter === "todos" ? "" : " activos"}
+                {filtrosActivos ? ` de ${projects.length} en total` : ""}
               </p>
             </div>
 
@@ -302,30 +337,28 @@ export function Dashboard({
             <div className="mb-3 flex items-center gap-2 lg:hidden">
               <span className="text-xs text-muted-foreground">Ordenar:</span>
               <select
-                value={sortKey ?? ""}
-                onChange={(e) => {
-                  const v = e.target.value as SortKey | ""
-                  if (v) { setSortKey(v); if (!sortKey) setSortDir("asc") } else { setSortKey(null) }
-                }}
+                value={filters.orden}
+                onChange={(e) => set("orden", e.target.value as SortKey)}
+                aria-label="Ordenar por"
                 className="h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none"
               >
-                <option value="">Sin orden</option>
                 <option value="name">Proyecto</option>
                 <option value="status">Estado</option>
                 <option value="deadline">Fecha límite</option>
+                <option value="secretarias">Secretaría</option>
                 <option value="responsables">Responsables</option>
-                <option value="updatedAt">Fecha</option>
+                <option value="updatedAt">Última actualización</option>
                 <option value="notas">Notas</option>
                 <option value="enlaces">Enlaces</option>
               </select>
-              {sortKey ? (
-                <button
-                  onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
-                  className="flex size-8 items-center justify-center rounded-lg border border-input bg-background text-foreground"
-                >
-                  {sortDir === "asc" ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => set("dir", filters.dir === "asc" ? "desc" : "asc")}
+                aria-label="Invertir el orden"
+                className="flex size-8 items-center justify-center rounded-lg border border-input bg-background text-foreground"
+              >
+                {filters.dir === "asc" ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
+              </button>
             </div>
 
             {/* Mobile cards */}
@@ -342,6 +375,7 @@ export function Dashboard({
                   >
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <button
+                        type="button"
                         onClick={() => setDetailProject(p)}
                         className="text-left text-sm font-semibold text-foreground hover:text-primary hover:underline"
                       >
@@ -352,6 +386,15 @@ export function Dashboard({
                     {p.deadline ? (
                       <div className="mb-2">
                         <DeadlineBadge deadline={p.deadline} status={p.status} />
+                      </div>
+                    ) : null}
+                    {p.secretarias.length > 0 ? (
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {p.secretarias.map((s) => (
+                          <span key={s} className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs text-foreground">
+                            {s}
+                          </span>
+                        ))}
                       </div>
                     ) : null}
                     <div className="mb-2 flex flex-wrap gap-1">
@@ -401,23 +444,25 @@ export function Dashboard({
             {/* Desktop table */}
             <div className="hidden lg:block overflow-hidden rounded-xl border border-border bg-card">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1020px] border-collapse text-sm">
+                <table className="w-full min-w-[1140px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-border bg-muted/50 text-left">
                       {([
                         ["name", "Proyecto", ""],
                         ["status", "Estado", ""],
                         ["deadline", "Fecha límite", ""],
+                        ["secretarias", "Secretaría", ""],
                         ["responsables", "Responsables", ""],
                         ["updatedAt", "Última actualización", ""],
                         ["notas", "Notas", ""],
                         ["enlaces", "Enlaces", "text-center"],
                       ] as [SortKey, string, string][]).map(([key, label, extra]) => {
-                        const active = sortKey === key
-                        const Icon = active ? (sortDir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown
+                        const active = filters.orden === key
+                        const Icon = active ? (filters.dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown
                         return (
                           <th key={key} className={`px-4 py-3 font-medium text-muted-foreground ${extra}`}>
                             <button
+                              type="button"
                               onClick={() => toggleSort(key)}
                               className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
                             >
@@ -433,7 +478,7 @@ export function Dashboard({
                   <tbody>
                     {filtered.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
+                        <td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">
                           No se encontraron proyectos con los filtros aplicados.
                         </td>
                       </tr>
@@ -445,6 +490,7 @@ export function Dashboard({
                         >
                           <td className="px-4 py-3">
                             <button
+                              type="button"
                               onClick={() => setDetailProject(p)}
                               className="text-left font-medium text-foreground hover:text-primary hover:underline"
                             >
@@ -456,6 +502,22 @@ export function Dashboard({
                           </td>
                           <td className="px-4 py-3">
                             <DeadlineBadge deadline={p.deadline} status={p.status} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1">
+                              {p.secretarias.length === 0 ? (
+                                <span className="text-muted-foreground">—</span>
+                              ) : (
+                                p.secretarias.map((s) => (
+                                  <span
+                                    key={s}
+                                    className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs text-foreground"
+                                  >
+                                    {s}
+                                  </span>
+                                ))
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex flex-wrap gap-1">
@@ -577,15 +639,17 @@ export function Dashboard({
       {formOpen ? (
         <ProjectFormModal
           project={editProject}
-          responsables={responsables}
+          responsables={listaResponsables}
+          secretarias={listaSecretarias}
           onClose={() => setFormOpen(false)}
         />
       ) : null}
 
-      {respManagerOpen ? (
-        <ResponsablesManager
-          responsables={responsables}
-          onClose={() => setRespManagerOpen(false)}
+      {listsOpen ? (
+        <ListsManager
+          responsables={listaResponsables}
+          secretarias={listaSecretarias}
+          onClose={() => setListsOpen(false)}
         />
       ) : null}
     </div>
