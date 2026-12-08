@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { AlertTriangle, BarChart3, Building2, CalendarClock, CheckCircle2, Clock, FolderOpen, TrendingUp } from "lucide-react"
+import { AlertTriangle, Ban, BarChart3, Building2, CalendarClock, CheckCircle2, Clock, FolderOpen, TrendingUp } from "lucide-react"
 import type { Project } from "@/lib/types"
 import { ESTADOS_CERRADOS } from "@/lib/types"
 import { StatusBadge } from "@/components/status-badge"
@@ -238,7 +238,8 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
   const completedCount = all.filter((p) => p.status === "Completado").length
   const inProgressCount = all.filter((p) => p.status === "En curso").length
   // Los cancelados salen del cálculo: si no, bajarían la tasa para siempre.
-  const vigentes = all.filter((p) => p.status !== "Cancelado").length
+  const cancelledCount = all.filter((p) => p.status === "Cancelado").length
+  const vigentes = all.length - cancelledCount
   const completionRate = vigentes > 0 ? Math.round((completedCount / vigentes) * 100) : 0
 
   const deadlineStats = useMemo(() => {
@@ -262,10 +263,16 @@ export function MetricsDashboard({ projects }: { projects: Project[] }) {
   return (
     <div className="flex flex-col gap-6">
       {/* KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <KpiCard icon={FolderOpen} label="Total proyectos" value={all.length} />
         <KpiCard icon={Clock} label="En curso" value={inProgressCount} />
         <KpiCard icon={CheckCircle2} label="Completados" value={completedCount} />
+        <KpiCard
+          icon={Ban}
+          label="Cancelados"
+          value={cancelledCount}
+          sub={cancelledCount > 0 ? "No cuentan para la tasa" : undefined}
+        />
         <KpiCard icon={TrendingUp} label="Tasa de finalización" value={`${completionRate}%`} sub={`${completedCount} de ${vigentes} sin contar cancelados`} />
         <KpiCard icon={AlertTriangle} label="Vencidos" value={deadlineStats.overdue} sub={`de ${deadlineStats.withDeadline} con fecha límite`} />
       </div>
