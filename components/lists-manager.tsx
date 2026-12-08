@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { Building2, Plus, Trash2, Users } from "lucide-react"
 import type { Responsable, Secretaria } from "@/lib/types"
 import { addResponsable, removeResponsable } from "@/app/actions/responsables"
@@ -25,18 +25,21 @@ export function ListsManager({
   const [tab, setTab] = useState<Tab>("responsables")
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
+  const formRef = useRef<HTMLFormElement>(null)
 
   const isResp = tab === "responsables"
   const items = isResp ? responsables : secretarias
   const add = isResp ? addResponsable : addSecretaria
   const remove = isResp ? removeResponsable : removeSecretaria
 
+  // Ni agregar ni borrar cierran la ventana: la lista se refresca sola, así se
+  // pueden cargar varios nombres seguidos sin volver a abrir el engranaje.
   const handleAdd = (formData: FormData) => {
     setError("")
     startTransition(async () => {
       try {
         await add(formData)
-        onClose()
+        formRef.current?.reset()
       } catch (e) {
         setError(e instanceof Error ? e.message : "Error al agregar")
       }
@@ -44,9 +47,13 @@ export function ListsManager({
   }
 
   const handleRemove = (id: number) => {
+    setError("")
     startTransition(async () => {
-      await remove(id)
-      onClose()
+      try {
+        await remove(id)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Error al eliminar")
+      }
     })
   }
 
@@ -82,7 +89,7 @@ export function ListsManager({
           ))}
         </div>
 
-        <form action={handleAdd} className="flex items-end gap-2">
+        <form ref={formRef} action={handleAdd} className="flex items-end gap-2">
           <div className="flex-1">
             <label htmlFor="item-name" className="mb-1 block text-xs text-muted-foreground">
               Nombre
